@@ -1,0 +1,177 @@
+% Four-page ICML workshop working draft. Compile with: tectonic main.tex
+% Official ICML 2026 files: https://media.icml.cc/Conferences/ICML2026/Styles/icml2026.zip
+% Replace the working-draft notice with the chosen workshop's notice before submission.
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+\usepackage[preprint]{icml2026}
+\usepackage{amsmath,amssymb}
+\makeatletter
+\renewcommand{\Notice@String}{\textit{ICML workshop working draft.}}
+% Name-only preprint. Restore the standard notice when affiliation and email are supplied.
+\ifdefined\ispreprint
+  \renewcommand{\printAffiliationsAndNotice}[1]{%
+    \global\icml@noticeprintedtrue
+    {\let\thefootnote\relax\footnotetext{\Notice@String}}}
+\fi
+\makeatother
+
+\icmltitlerunning{How Far Should a World Action Model Predict?}
+\begin{document}
+\twocolumn[
+  \icmltitle{How Far Should a World Action Model Predict?\\
+    An Empirical Study of Horizon Length in LingBot-VA}
+  \begin{icmlauthorlist}
+    \icmlauthor{Zheng Tse Chi Yan}{}
+  \end{icmlauthorlist}
+  \icmlkeywords{World action models, prediction horizon, robot manipulation}
+  \vskip 0.3in
+]
+\printAffiliationsAndNotice{}
+
+\begin{abstract}
+In long-horizon manipulation, frequent replanning can make visual prediction costly. In LingBot-VA, predicting more frames per call also extends the action sequence executed before feedback. Five settings were compared in 20 episodes across four LIBERO-10 tasks. A read-only tracer linked generation calls to actions and observations, separating changes in call frequency, trajectory length and time per call. Mean wall time declined at every increase in horizon, yet one task took 26.2 seconds longer despite 15 fewer calls. When failed attempts were included in total time, the eight-frame setting minimized time per success for a minimum of three completions. Only the four-frame setting solved all four tasks in this pilot. Prediction length and feedback interval varied together, so their effects could not be separated.
+
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+A robot may need hundreds of actions to complete a manipulation task. World action models (WAMs) can guide these actions by predicting future visual states \citep{wang2026frontier,shen2026wamsurvey}. In models that generate video at inference, iterative denoising can be costly \citep{yuan2026fastwam}. How often should that cost be paid?
+
+A large difference in wall time between two preliminary LingBot-VA rollouts suggested a simple explanation. If twice as many actions are executed per call, any fixed overhead is spread over twice as many steps. But the longer prediction may itself take more time, and a different trajectory may require more steps.
+
+In the configuration examined here, $K$ predicted frames yield $4K$ action slots \citep{li2026lingbotva}. A longer chunk also delays correction from fresh observations. This coupling makes it difficult to interpret a change in episode time from call counts alone. To identify where time was saved or lost, generation, execution and cache updates were traced at each decision. The resulting costs were then compared at a specified minimum fraction of tasks solved.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{tracer.pdf}
+\caption{LingBot-VA control loop (solid, adapted from \citet{li2026lingbotva}) and read-only tracing (dashed) on LIBERO-10 task 0 ($K=4$). The record shows call 2 (steps 12--28). Each predicted frame corresponds to four action slots.}
+\label{fig:tracer}
+\end{figure*}
+
+\section{Related Work}
+\label{sec:related}
+
+The time a robot spends waiting depends on when a prediction is made and how often it is refreshed. In asynchronous execution, generation can overlap with motion \citep{li2026lingbotva,ye2026dreamzero}. In AHA-WAM, the same planning context can also be reused across several shorter action chunks \citep{cai2026aha}. Another way to reduce cost is to generate only what a decision requires. AdaWAM invokes textual or visual reasoning selectively \citep{tang2026adawam}, while Fast-WAM confines future video prediction to training \citep{yuan2026fastwam}.
+
+A separate choice is how much of a prediction to execute. Diffusion Policy distinguishes these horizons \citep{chi2023diffusion}. In the language agent Imagine-then-Plan, lookahead varies with the instruction and state before the next action is chosen \citep{liu2026itp}. In manipulation, an ongoing sequence can be interrupted when the calibrated ratio of estimated to required progress per step falls below one \citep{ye2026rethink} or when predicted and observed latents diverge \citep{sun2026staircase}.
+
+Here the policy was held fixed. The question was how the cost of a complete attempt changes when prediction and execution lengths vary together. Errors were examined retrospectively.
+
+\section{Methods}
+\label{sec:methods}
+
+\subsection{Horizon selection and action execution}
+
+The sweep covered $K\in\{1,2,4,6,8\}$. Although 1 to 8 is used as an example by \citet{li2026lingbotva}, Section~4.2 reports training with $K$ from 1 to 4, consistent with the public code.\footnote{\href{https://github.com/Robbyant/lingbot-va/blob/7c6ffa9bfc4b83582cafc860fab4c82cc7deeeeb/wan_va/train.py\#L245}{LingBot-VA training code, revision 7c6ffa9, line 245.}} Deployment was reported at $K=4$.
+
+In separate exploratory runs, tasks 3 and 9 succeeded at $K=12$ and failed at $K=16$. These unmatched runs were excluded from the sweep.
+
+One decision was logged per generation call (Figure~\ref{fig:tracer}). Episode and decision identifiers linked predictions to executed actions and cache updates. No errors were fed back to the policy. Four action slots are skipped at initialization, consuming the first call entirely at $K=1$. In the illustrated run, 23 calls produced 368 slots. After four initial skips and six unused slots at success, 358 steps were executed. Slots beyond the 800-step budget were excluded from unused actions.
+
+\subsection{Call frequency and elapsed time}
+
+Let $G_i$ denote the number of generation calls in episode $i$ and $S_i$ the number of executed policy steps. For the set $\mathcal{E}_K$ of episodes at horizon $K$, calls per 100 steps are computed as
+\begin{equation}
+ C(K) = 100 \, \frac{\sum_{i\in\mathcal{E}_K} G_i}
+                         {\sum_{i\in\mathcal{E}_K} S_i}.
+\end{equation}
+With full chunks, $C(K)$ would equal $100/(4K)$. Initial skips and partial final chunks raise the observed rate. Let $D$, $G$, $S$ and $T$ be pooled generation seconds, calls, executed steps and wall seconds at a given $K$. Generation time per step is $(G/S)(D/G)$. For this synchronous runner, $T/S=(G/S)(D/G)+(T-D)/S$. The residual includes communication, cache updates and environment steps.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{visual_drift.pdf}
+\caption{Wrist image differences in one archived task 0 trajectory ($K=4$). Arrows mark the highest and lowest wrist RGB errors over 316 paired steps. Orange marks pixels with channel RMSE above 0.15 on a $[0,1]$ scale. Labels give frame RMSE and estimated translation.}
+\label{fig:latent}
+\end{figure}
+
+\subsection{Aligning predictions with observations}
+
+Predicted latent representations were paired with observations at matching time points using the records from cache updates. Alignment starts at the second predicted frame on the first call and at the first frame thereafter. Four initialization calls at $K=1$ had no frame to match. The final call of each episode also lacked a subsequent cache update. All 24 calls were retained in the cost analysis and excluded from error summaries.
+
+For aligned predicted and observed latent vectors $p,o\in\mathbb{R}^d$ ($d=6{,}144$), the magnitude of the discrepancy is measured by
+\begin{equation}
+ d_2(p,o)=\lVert p-o\rVert_2=\sqrt{\sum_{j=1}^{d}(p_j-o_j)^2}.
+ \label{eq:l2}
+\end{equation}
+For nonzero vectors, directional agreement is measured by
+\begin{equation}
+ s(p,o)=\frac{p^\top o}{\lVert p\rVert_2\lVert o\rVert_2}.
+ \label{eq:cos}
+\end{equation}
+In total, 2,307 frame pairs were aligned. Frame scores were averaged within each decision and decision means were weighted equally within each episode. The median of the four episode means was reported for each metric at each $K$.
+
+Figure~\ref{fig:latent} shows a separate archived rollout outside the 20 episodes. Decoded predictions were paired with wrist images by step. Normalized cross-correlation of the central $96\times96$ predicted grayscale patch against the $128\times128$ observation gave shifts of $(3,-3)$ pixels at A and $(0,0)$ at B. Scene content and decoding can affect RGB error, so this comparison alone cannot validate a latent drift detector.
+
+\newpage
+\section{Experimental Design and Results}
+LIBERO-10 tasks 0 and 1 required placing two groceries in a basket. Tasks 3 and 9 required placing a bowl in a drawer or a mug in a microwave, respectively, then closing the drawer or door.
+
+Each task ran once per horizon on an RTX 4080 SUPER from the same hash-verified state 0. Seeds were 71010, 71011, 71013 and 71019, respectively. Episodes ended at success or 800 policy steps.
+
+The \href{https://huggingface.co/robbyant/lingbot-va-posttrain-libero-long/tree/0e89d1e753019988aba484e8da2dc0810e264d9f}{LIBERO-Long checkpoint} (revision \texttt{0e89d1e}) was run with 20 video and 50 action denoising steps. The \href{https://github.com/Robbyant/lingbot-va/blob/7c6ffa9bfc4b83582cafc860fab4c82cc7deeeeb/wan_va/configs/shared_config.py}{upstream parameter default} was BF16. Runtime precision was not logged. Wall time covered the synchronous control loop after five warm-up steps, excluding setup and video encoding. GPU synchronization bracketed server generation, timed separately from observation cache updates and tracing.
+
+\begin{table}[!t]
+\caption{Four attempts per setting, including failures. Times in seconds. Counts and times are pooled before division.}
+\label{tab:cost}
+\centering
+\small
+\setlength{\tabcolsep}{1.7pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}crrrrrc@{}}
+\toprule
+ & Calls per & Gen. & \multicolumn{3}{c}{Wall time per} & \\
+\cmidrule(lr){4-6}
+$K$ & 100 steps & /call & Step & Episode & Success & Solved\\
+\midrule
+1 &25.19&13.24&3.456&1,965.7&3,931.4&2/4\\
+2 &12.73&9.95&1.330&582.5&776.7&3/4\\
+4 &6.44&16.73&1.161&496.1&496.1&4/4\\
+6 &4.29&11.57&0.537&262.7&350.3&3/4\\
+8 &3.31&11.16&0.405&171.2&228.3&3/4\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.76\textwidth]{figure3.pdf}
+\caption{Mean latent L2 by decision end step on tasks 0 and 9. Dashed lines mark termination. The final decision is unscored.}
+\label{fig:paired}
+\end{figure*}
+
+\paragraph{Generation cost.}
+From $K=1$ to 8, mean calls per episode fell from 143.25 to 14. Generation time per step fell from 3.33 to 0.37 seconds, accounting for most of the drop in wall time per step (Table~\ref{tab:cost}). On task 1, however, moving from $K=2$ to 4 cut calls from 37 to 22 but raised generation time per call from 9.89 to 17.20 seconds. Both runs succeeded. Generation rose from 365.8 to 378.3 seconds, steps from 285 to 335 and wall time from 384.2 to 410.4 seconds.
+
+\paragraph{Cost per success.}
+Fifteen of 20 attempts succeeded. To charge failures to the time budget, let $Y_i$ indicate success and $T_i$ denote wall time. For a required fraction $0<\rho\leq1$, let $\bar Y_K$ be the fraction solved. Among eligible settings, select
+\begin{equation}
+ K^*\in\underset{K:\,\bar Y_K\geq\rho}{\arg\min}
+ \frac{\sum_{i\in\mathcal E_K}T_i}{\sum_{i\in\mathcal E_K}Y_i}.
+\end{equation}
+At $\rho=0.75$, $K=8$ had the lowest cost (228.3 seconds per success). Above 0.75, only $K=4$ qualified (496.1 seconds). A single outcome changes the observed fraction by 25 percentage points. These thresholds describe the sample and offer no deployment guarantee.
+
+\paragraph{Prediction error.}
+Of 1,046 calls, 1,022 could be scored. At $K=4,6,8$, median episode means were 38.79, 38.23 and 38.68 for L2 and 0.8196, 0.8192 and 0.8195 for cosine similarity.
+
+\section{Discussion and Limitations}
+Call frequency largely followed chunk length. Cost per call did not. At $K=4$, generation averaged 16.73 seconds per call, about 50\% more than at $K=8$. At $K=8$, calls were both less frequent and faster. The timing records alone cannot explain the peak at four frames. A constant cost per call would therefore be a poor basis for predicting the savings.
+
+Similar aggregate errors coexisted with different outcomes (Figure~\ref{fig:paired}). Task 0 succeeded in 419 steps at $K=6$ and timed out at 8. Task 9 timed out at 6 and succeeded in 294 steps at 8. Episode means can obscure brief errors near contact, and terminal actions lacked a subsequent observation. A low mean error cannot rule out a costly local mistake.
+
+Limited compute allowed only one state and seed per task. Run-to-run variability could not be estimated. Prediction length and the interval between corrections changed together. Both $K=6$ and 8 exceed the reported training range. Distribution shift is possible, as the checkpoint history is unverified.
+
+\section{Future Work}
+An interruptible runner would allow $K$ to vary at fixed execution length $H$ and vice versa. Repeated starts could reveal whether cost and completion curves share a shape across models. A separate test could assess whether progress or latent error warns of a missed grasp in time to intervene, including the cost of monitoring.
+
+\section{Conclusion}
+Mean calls per episode and wall time declined at every increase in $K$, from 143.25 to 14 calls and from 1,965.7 to 171.2 seconds. Individual tasks could still take longer. In this pilot, $K=8$ minimized time per success when three completions sufficed. Only $K=4$ met the requirement to solve all four. Drift was measurable, but the observations do not establish that it caused task failure.
+
+\bibliographystyle{icml2026}
+\bibliography{references}
+\end{document}
+

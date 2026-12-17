@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+tex/main.pdf
+*.log
+*.aux
+*.out
+*.bbl
+*.blg
+build/

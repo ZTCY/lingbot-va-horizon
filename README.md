@@ -80,3 +80,9 @@ python draw_tracer.py
 The overview is written to [figures/sweep.svg](figures/sweep.svg). The latent plots and tracer diagram are written to build/. The wrist-camera comparison is supplied as a finished figure. Raw camera recordings, the rollout runner and model weights are excluded.
 
 [Upstream LingBot-VA](https://github.com/Robbyant/lingbot-va) · [LIBERO-Long checkpoint](https://huggingface.co/robbyant/lingbot-va-posttrain-libero-long/tree/0e89d1e753019988aba484e8da2dc0810e264d9f)
+
+## Licensing
+
+- **Code** · The original tracer, analysis scripts and tests are licensed under [Apache 2.0](LICENSE).
+- **Report and figures** · The original text of [Horizon.pdf](Horizon.pdf), its LaTeX source text and original figures are licensed under [CC BY 4.0](LICENSES/CC-BY-4.0.txt). Credit Zheng Tse Chi Yan, link to [the report](https://github.com/ZTCY/lingbot-va-horizon) and [the license](https://creativecommons.org/licenses/by/4.0/), and indicate any changes.
+- **Data and third-party materials** · These grants exclude the sample CSV files, third-party images and camera frames, model weights, templates and upstream software. Their respective terms apply. No separate data license is granted here.
